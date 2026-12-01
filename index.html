@@ -115,6 +115,14 @@
   .period .pl { text-align: center; }
   .period .pl b { display: block; }
   .period .pl a { font-size: 12px; color: var(--brand2); cursor: pointer; }
+  .asof { margin: 12px 14px 0; background: var(--card); border-radius: 16px; padding: 12px 14px; }
+  .asof-row { display: flex; align-items: center; gap: 10px; }
+  .asof-row label { font-weight: 700; white-space: nowrap; }
+  .asof-row input { flex: 1; min-width: 0; padding: 8px 10px; }
+  .asof-q { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
+  .asof-q button { border: 1.5px solid var(--line); background: #fff; border-radius: 999px; padding: 5px 11px; font-size: 12.5px; cursor: pointer; }
+  .asof-q button.on { border-color: var(--brand2); background: #e6eef9; font-weight: 600; }
+  .asof-note { font-size: 12px; color: #8a5a00; margin-top: 8px; }
   .rt { width: 100%; border-collapse: collapse; font-size: 14px; }
   .rt td { padding: 7px 0; border-top: 1px solid var(--line); }
   .rt tr:first-child td { border-top: 0; }
@@ -328,7 +336,7 @@
 
   var S = {
     accounts: [], acc: {}, lines: [], entries: [], sheetUrl: '#', today: '',
-    view: 'home', report: 'pl', period: null, edit: null, tpl: 'exp',
+    view: 'home', report: 'pl', period: null, asOf: null, edit: null, tpl: 'exp',
     form: { lines: [] }, modalFor: null
   };
 
@@ -514,9 +522,22 @@
     return b; // เดบิต − เครดิต
   }
   function natural(code, raw) { var a = S.acc[code]; return a && !debitNormal(a) ? -raw : raw; }
-  function partyBalances() {
+  function asOf() { return S.asOf || today(); }
+  function upTo(d) { return function (l) { return l.date <= d; }; }
+  function quickDates() {
+    var p = today().split('-'), y = +p[0], m = +p[1] - 1;
+    function iso(dt) { return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0'); }
+    return [
+      ['today', 'วันนี้', today()],
+      ['pm', 'สิ้นเดือนก่อน', iso(new Date(y, m, 0))],
+      ['pq', 'สิ้นไตรมาสก่อน', iso(new Date(y, Math.floor(m / 3) * 3, 0))],
+      ['py', 'สิ้นปีก่อน', (y - 1) + '-12-31']
+    ];
+  }
+  function partyBalances(d) {
     var res = {};
     S.lines.forEach(function (l) {
+      if (d && l.date > d) return;
       var a = S.acc[l.code];
       if (!a || !PARTY_TYPES[a.type]) return;
       var key = a.type + '|' + (l.party || '(ไม่ระบุ)');
@@ -637,6 +658,17 @@
       (p.mode === 'year' ? 'ดูรายเดือน' : 'ดูทั้งปี') + '</a></div><button data-per="1">›</button></div>';
   }
 
+  function asOfBar() {
+    var d = asOf();
+    var q = quickDates().map(function (x) {
+      return '<button data-asof="' + x[2] + '"' + (x[2] === d ? ' class="on"' : '') + '>' + x[1] + '</button>';
+    }).join('');
+    var note = d < today() ? '<div class="asof-note">ยอดย้อนหลัง ไม่รวมรายการหลังวันที่ ' + thDate(d) + '</div>'
+      : d > today() ? '<div class="asof-note">รวมรายการที่ลงวันที่ล่วงหน้าไว้ถึงวันที่ ' + thDate(d) + '</div>' : '';
+    return '<div class="asof"><div class="asof-row"><label for="asof">ณ วันที่</label><input class="field" type="date" id="asof" value="' + d + '"></div>' +
+      '<div class="asof-q">' + q + '</div>' + note + '</div>';
+  }
+
   function sectionRows(list, b) {
     return list.map(function (a) {
       return '<tr class="link" data-ledger="' + esc(a.code) + '"><td class="c">' + esc(a.code) + '</td><td>' + esc(a.name) + '</td><td class="n num">' + money(natural(a.code, b[a.code] || 0), 'plain') + '</td></tr>';
@@ -662,7 +694,7 @@
   }
 
   function reportBS() {
-    var b = balances();
+    var b = balances(upTo(asOf()));
     var re = 0;
     S.accounts.forEach(function (a) {
       if (a.group === 'รายได้') re += natural(a.code, b[a.code] || 0);
@@ -673,8 +705,8 @@
     var A = grp('สินทรัพย์'), L = grp('หนี้สิน'), E = grp('ส่วนของเจ้าของ');
     var ta = sum(A), tl = sum(L), te = sum(E) + re;
     var ok = ta === tl + te;
-    return '<div class="period"><span></span><div class="pl"><b>ณ วันที่ ' + thDate(today(), true) + '</b></div><span></span></div>' +
-      '<div class="card"><h3>สินทรัพย์</h3><table class="rt">' + sectionRows(A, b) +
+    return asOfBar() +
+      '<div class="card"><h3>สินทรัพย์ <span>' + thDate(asOf(), true) + '</span></h3><table class="rt">' + sectionRows(A, b) +
       '<tr class="tot"><td></td><td>รวมสินทรัพย์</td><td class="n num">' + money(ta, 'plain') + '</td></tr></table></div>' +
       '<div class="card"><h3>หนี้สิน</h3><table class="rt">' + (sectionRows(L, b) || '<tr><td class="empty">ไม่มีหนี้สิน</td></tr>') +
       '<tr class="tot"><td></td><td>รวมหนี้สิน</td><td class="n num">' + money(tl, 'plain') + '</td></tr></table></div>' +
@@ -686,21 +718,21 @@
   }
 
   function reportTB() {
-    var b = balances(), td = 0, tc = 0;
+    var b = balances(upTo(asOf())), td = 0, tc = 0;
     var rows = S.accounts.filter(function (a) { return b[a.code]; }).map(function (a) {
       var v = b[a.code], d = v > 0 ? v : 0, c = v < 0 ? -v : 0;
       td += d; tc += c;
       return '<tr class="link" data-ledger="' + esc(a.code) + '"><td class="c">' + esc(a.code) + '</td><td>' + esc(a.name) + '</td><td class="n num">' + (d ? money(d, 'plain') : '') +
         '</td><td class="n num">' + (c ? money(c, 'plain') : '') + '</td></tr>';
     }).join('');
-    return '<div class="period"><span></span><div class="pl"><b>ณ วันที่ ' + thDate(today(), true) + '</b></div><span></span></div>' +
-      '<div class="card"><table class="rt"><tr><th colspan="2">บัญชี</th><th>เดบิต</th><th>เครดิต</th></tr>' + (rows || '<tr><td class="empty" colspan="4">ยังไม่มีรายการ</td></tr>') +
+    return asOfBar() +
+      '<div class="card"><table class="rt"><tr><th colspan="2">บัญชี ณ ' + thDate(asOf()) + '</th><th>เดบิต</th><th>เครดิต</th></tr>' + (rows || '<tr><td class="empty" colspan="4">ยังไม่มีรายการ</td></tr>') +
       '<tr class="tot"><td></td><td>รวม</td><td class="n num">' + money(td, 'plain') + '</td><td class="n num">' + money(tc, 'plain') + '</td></tr></table>' +
       '<div style="font-size:12.5px;margin-top:6px" class="' + (td === tc ? 'ok' : 'bad') + '">' + (td === tc ? '✓ งบทดลองสมดุล' : '✗ ไม่สมดุล') + '</div></div>';
   }
 
   function reportAR() {
-    var pb = partyBalances();
+    var pb = partyBalances(asOf());
     function block(type, title, cls) {
       var list = pb.filter(function (x) { return x.type === type; }).sort(function (a, b) { return Math.abs(b.bal) - Math.abs(a.bal); });
       var open = list.filter(function (x) { return x.bal !== 0; }), closed = list.filter(function (x) { return x.bal === 0; });
@@ -713,13 +745,14 @@
       return '<div class="card"><h3>' + title + ' <span>รวม ' + money(tot) + '</span></h3>' +
         (open.map(row).join('') + closed.map(row).join('') || '<div class="empty">ยังไม่มีรายการ</div>') + '</div>';
     }
-    return block('ลูกหนี้', 'ลูกหนี้ (เขาค้างเรา)', 'pos') + block('เจ้าหนี้', 'เจ้าหนี้ (เราค้างเขา)', 'neg') +
+    return asOfBar() + block('ลูกหนี้', 'ลูกหนี้ (เขาค้างเรา)', 'pos') + block('เจ้าหนี้', 'เจ้าหนี้ (เราค้างเขา)', 'neg') +
       '<p class="demo">ใช้ปุ่ม "ให้ยืมเงิน" "รับคืนจากลูกหนี้" "ยืมเงิน" "คืนเงินเจ้าหนี้" ในหน้าลงรายการ</p>';
   }
 
   /* ================= บัญชีแยกประเภท ================= */
   function openLedger(opts) {
     var lines, title, sub, normalDr;
+    var cut = S.view === 'reports' && S.report !== 'pl' && asOf() !== today() ? asOf() : null;
     if (opts.code) {
       var a = S.acc[opts.code];
       if (!a) return;
@@ -729,6 +762,7 @@
       lines = S.lines.filter(function (l) { var a = S.acc[l.code]; return a && a.type === opts.ptype && (l.party || '(ไม่ระบุ)') === opts.party; });
       title = opts.party; sub = opts.ptype; normalDr = opts.ptype === 'ลูกหนี้';
     }
+    if (cut) { lines = lines.filter(upTo(cut)); sub += ' · ถึงวันที่ ' + thDate(cut); }
     var descs = {};
     S.entries.forEach(function (e) { descs[e.id] = e.desc; });
     lines = lines.slice().sort(function (x, y) { return x.date !== y.date ? (x.date < y.date ? -1 : 1) : (x.id < y.id ? -1 : 1); });
@@ -885,6 +919,8 @@
   });
 
   document.addEventListener('click', function (e) {
+    var qa = e.target.closest('[data-asof]');
+    if (qa) { S.asOf = qa.getAttribute('data-asof'); renderReports(); return; }
     var t = e.target.closest('[data-ledger],[data-party],[data-goto],[data-per],[data-permode],[data-edit],[data-del],[data-tpl],[data-rm],[data-r]');
     if (!t) return;
     if (t.hasAttribute('data-ledger')) openLedger({ code: t.getAttribute('data-ledger') });
@@ -936,6 +972,11 @@
   $('addLine').addEventListener('click', function () { S.form.lines.push(newLine('')); renderLines(); });
   $('cancelEdit').addEventListener('click', function () { resetForm(); show('journal'); });
   $('q').addEventListener('input', renderJournal);
+  document.addEventListener('change', function (e) {
+    if (e.target.id !== 'asof') return;
+    S.asOf = /^\d{4}-\d{2}-\d{2}$/.test(e.target.value) ? e.target.value : null;
+    renderReports();
+  });
   $('sheetBack').addEventListener('click', function () { $('sheet').classList.remove('on'); });
 
   $('save').addEventListener('click', function () {
